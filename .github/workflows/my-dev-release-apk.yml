@@ -24,11 +24,25 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Create the My Dev signing identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          apk_key_dir="$RUNNER_TEMP/simpmusic-my-dev-signing"
+          mkdir -p "$apk_key_dir"
+          openssl rand -hex 24 > "$apk_key_dir/password"
+          keytool -genkeypair -noprompt -keystore "$apk_key_dir/test.p12" -storetype PKCS12 \
+            -storepass:file "$apk_key_dir/password" -alias my-dev -keyalg RSA -keysize 2048 \
+            -validity 365 -dname 'CN=SimpMusic My Dev Test'
+          fingerprint="$(keytool -exportcert -keystore "$apk_key_dir/test.p12" -storepass:file "$apk_key_dir/password" -alias my-dev | sha256sum | cut -d ' ' -f 1)"
+          echo "MY_DEV_SIGNING_CERTIFICATE=$fingerprint" >> "$GITHUB_ENV"
+
       - name: Generate library definitions
         run: ./gradlew exportLibraryDefinitions -PisFullBuild=false --stacktrace
 
       - name: Build FOSS release APK
-        run: ./gradlew :androidApp:assembleRelease -PisFullBuild=false --stacktrace
+        run: ./gradlew :androidApp:assembleRelease -PisFullBuild=false "-PmyDevSigningCertificate=$MY_DEV_SIGNING_CERTIFICATE" --stacktrace
 
       - name: Sign and verify the universal APK
         shell: bash
@@ -37,17 +51,18 @@ jobs:
           unsigned_apk="$(find androidApp/build/outputs/apk/release -maxdepth 1 -name '*universal*unsigned.apk' -print -quit)"
           test -f "$unsigned_apk"
           sdk_tools="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          apk_key_dir="$(mktemp -d)"
+          apk_key_dir="$RUNNER_TEMP/simpmusic-my-dev-signing"
           trap 'rm -rf "$apk_key_dir"' EXIT
-          export APK_KEY_PASSWORD="$(openssl rand -hex 24)"
-          keytool -genkeypair -noprompt -keystore "$apk_key_dir/test.p12" -storetype PKCS12 \
-            -storepass:env APK_KEY_PASSWORD -alias my-dev -keyalg RSA -keysize 2048 \
-            -validity 365 -dname 'CN=SimpMusic My Dev Test'
           "$sdk_tools/zipalign" -P 16 -f 4 "$unsigned_apk" "$apk_key_dir/aligned.apk"
           mkdir -p release-apk
           "$sdk_tools/apksigner" sign --ks "$apk_key_dir/test.p12" --ks-key-alias my-dev \
-            --ks-pass env:APK_KEY_PASSWORD --out release-apk/simpmusic-my-dev-release.apk "$apk_key_dir/aligned.apk"
-          "$sdk_tools/apksigner" verify --verbose release-apk/simpmusic-my-dev-release.apk
+            --ks-pass "file:$apk_key_dir/password" --out release-apk/simpmusic-my-dev-release.apk "$apk_key_dir/aligned.apk"
+          signing_result="$("$sdk_tools/apksigner" verify --verbose --print-certs release-apk/simpmusic-my-dev-release.apk)"
+          printf '%s\n' "$signing_result"
+          grep -F "certificate SHA-256 digest: $MY_DEV_SIGNING_CERTIFICATE" <<< "$signing_result"
+          apk_identity="$("$sdk_tools/aapt2" dump badging release-apk/simpmusic-my-dev-release.apk)"
+          grep -F "package: name='com.recapteamhq.simpmusic'" <<< "$apk_identity"
+          grep -F "application-label:'SimpMusic My Dev'" <<< "$apk_identity"
 
       - uses: actions/upload-artifact@v4
         with:

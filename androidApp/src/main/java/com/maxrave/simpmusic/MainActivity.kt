@@ -275,7 +275,13 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.getLocation()
 
-        if (!BuildConfig.DEBUG) viewModel.checkOfficialBuild(packageName, signingCertSha256())
+        if (!BuildConfig.DEBUG) {
+            val signingCertificates = signingCertSha256()
+            val isMyDevBuild =
+                packageName == "com.recapteamhq.simpmusic" &&
+                    BuildConfig.MY_DEV_SIGNING_CERTIFICATE in signingCertificates
+            if (!isMyDevBuild) viewModel.checkOfficialBuild(packageName, signingCertificates)
+        }
         setContent {
             App(viewModel)
         }

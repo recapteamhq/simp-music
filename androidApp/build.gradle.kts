@@ -13,6 +13,13 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val myDevSigningCertificate = providers.gradleProperty("myDevSigningCertificate").orNull
+if (myDevSigningCertificate != null) {
+    require(myDevSigningCertificate.matches(Regex("[0-9a-f]{64}"))) {
+        "myDevSigningCertificate must be a lowercase SHA-256 certificate fingerprint"
+    }
+}
+
 android {
     val abis = arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")
 
@@ -22,7 +29,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.maxrave.simpmusic"
+        applicationId = if (myDevSigningCertificate == null) "com.maxrave.simpmusic" else "com.recapteamhq.simpmusic"
+        manifestPlaceholders["launcherLabel"] = if (myDevSigningCertificate == null) "@string/app_name" else "SimpMusic My Dev"
+        buildConfigField("String", "MY_DEV_SIGNING_CERTIFICATE", "\"${myDevSigningCertificate.orEmpty()}\"")
         minSdk = 26
         targetSdk = 36
         versionCode =
