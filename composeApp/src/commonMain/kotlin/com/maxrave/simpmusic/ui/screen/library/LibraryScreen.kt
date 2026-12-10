@@ -132,8 +132,17 @@ fun LibraryScreen(
     sharedViewModel: SharedViewModel = koinInject(),
     navController: NavController,
     onScrolling: (onTop: Boolean) -> Unit = {},
+    openLocalPlaylists: Boolean = false,
+    onLocalPlaylistsOpened: () -> Unit = {},
 ) {
     val density = LocalDensity.current
+
+    LaunchedEffect(openLocalPlaylists) {
+        if (openLocalPlaylists) {
+            viewModel.setCurrentScreen(LibraryChipType.LOCAL_PLAYLIST)
+            onLocalPlaylistsOpened()
+        }
+    }
 
     val loggedIn by viewModel.youtubeLoggedIn.collectAsStateWithLifecycle(initialValue = false)
     // Wrapped and its recaps are built entirely from playback_event, so the chip follows the same

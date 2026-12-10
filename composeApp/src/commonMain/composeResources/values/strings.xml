@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="home_songs_for_you">Songs for You</string>
+    <string name="home_playlists_for_you">Playlists for You</string>
+    <string name="home_mixed_for_you">Mixed for You</string>
+    <string name="home_my_playlists">My Playlists</string>
+    <string name="home_forgotten_favourites">Forgotten Favourites</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_play_mix">Play %1$s</string>
+    <string name="home_song_options">Options for %1$s</string>
     <string name="Song_and_artist_name">Song • %1$s</string>
     <string name="playlist_and_author">Playlist • %1$s</string>
     <string name="album_and_artist_name">Album • %1$s</string>

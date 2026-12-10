@@ -310,6 +310,21 @@ fun HomeScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     val chipRowState = rememberScrollState()
     val params by viewModel.params.collectAsStateWithLifecycle()
+    val localPlaylists by viewModel.localPlaylists.collectAsStateWithLifecycle()
+    val forgottenFavourites by viewModel.forgottenFavourites.collectAsStateWithLifecycle()
+    val quickPicksTitle = stringResource(Res.string.quick_picks)
+    val quickPicks = homeShelves.firstOrNull { it.title == quickPicksTitle }
+    val showRecommendations = params == null && (
+        homeShelves.any { shelf ->
+            shelf.contents.any { it != null && (!it.videoId.isNullOrBlank() || !it.playlistId.isNullOrBlank()) }
+        } || localPlaylists.isNotEmpty() || forgottenFavourites.isNotEmpty()
+    )
+    val browseShelves =
+        if (showRecommendations && quickPicks?.contents.orEmpty().any { !it?.videoId.isNullOrBlank() }) {
+            homeShelves.filterNot { it == quickPicks }
+        } else {
+            homeShelves
+        }
     val homeListState by viewModel.homeListState.collectAsStateWithLifecycle()
     val continuation by viewModel.continuation.collectAsStateWithLifecycle()
 
@@ -744,7 +759,11 @@ fun HomeScreen(
         )
     }
 
-    Box {
+    Box(
+        Modifier.fillMaxSize().then(
+            if (showRecommendations && !isLightTheme) Modifier.background(Color(0xFF080808)) else Modifier,
+        ),
+    ) {
         PullToRefreshBox(
             modifier =
                 Modifier
@@ -774,7 +793,7 @@ fun HomeScreen(
         ) {
             Crossfade(targetState = loading, label = "Home Shimmer") { loading ->
                 if (!loading) {
-                    if (homeData.isEmpty()) {
+                    if (homeData.isEmpty() && !showRecommendations) {
                         OfflineErrorState(
                             onRetry = onRefresh,
                             onOpenDownloaded = {
@@ -791,11 +810,43 @@ fun HomeScreen(
                         state = scrollState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        itemsIndexed(homeShelves, key = { _, item ->
+                        if (showRecommendations) {
+                            item(key = "home-recommendations") {
+                                Column {
+                                    Spacer(
+                                        Modifier.height(with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 12.dp),
+                                    )
+                                    HomeRecommendations(
+                                        shelves = homeShelves,
+                                        quickPicks = quickPicks,
+                                        localPlaylists = localPlaylists,
+                                        forgottenFavourites = forgottenFavourites,
+                                        viewModel = viewModel,
+                                        navController = navController,
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                }
+                            }
+                            if (homeData.isEmpty()) {
+                                item(key = "home-offline") {
+                                    OfflineErrorState(
+                                        onRetry = onRefresh,
+                                        onOpenDownloaded = {
+                                            navController.navigate(
+                                                LibraryDynamicPlaylistDestination(
+                                                    type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        itemsIndexed(browseShelves, key = { _, item ->
                             item.hashCode().toString() + (mainHomeThumbnail ?: "nothumb")
                         }) { index, item ->
                             Box {
-                                if (index == 0) {
+                                if (index == 0 && !showRecommendations) {
                                     Box(
                                         modifier =
                                             Modifier
@@ -860,7 +911,7 @@ fun HomeScreen(
                                         Modifier
                                             .padding(horizontal = 15.dp),
                                 ) {
-                                    if (index == 0) {
+                                    if (index == 0 && !showRecommendations) {
                                         // The header's own height plus 8dp, so the first section does not
                                         // sit right under the chips.
                                         Spacer(

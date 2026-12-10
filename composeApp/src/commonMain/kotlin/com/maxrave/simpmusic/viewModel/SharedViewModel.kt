@@ -11,6 +11,7 @@ import com.maxrave.common.Config.RECOVER_TRACK_QUEUE
 import com.maxrave.common.Config.SHARE
 import com.maxrave.common.Config.SONG_CLICK
 import com.maxrave.common.Config.VIDEO_CLICK
+import com.maxrave.common.LOCAL_PLAYLIST_ID
 import com.maxrave.common.LibraryChipType
 import com.maxrave.common.SELECTED_LANGUAGE
 import com.maxrave.common.STATUS_DONE
@@ -781,6 +782,25 @@ class SharedViewModel(
                         }
                     }
                 }
+            launch {
+                combine(
+                    mediaPlayerHandler.queueData,
+                    mediaPlayerHandler.controlState,
+                    dataStoreManager.localTrackingEnabled,
+                ) { queue, controls, tracking ->
+                    queue?.data?.playlistId
+                        ?.takeIf { controls.isPlaying && tracking == TRUE && it.startsWith(LOCAL_PLAYLIST_ID) }
+                        ?.removePrefix(LOCAL_PLAYLIST_ID)
+                        ?.toLongOrNull()
+                }.distinctUntilChanged().filterNotNull().collect { playlist ->
+                    val recent = dataStoreManager.getString(HOME_RECENT_PLAYLISTS).first().orEmpty()
+                    val ordered = (listOf(playlist) + recent.split(',').mapNotNull(String::toLongOrNull))
+                        .distinct()
+                        .take(40)
+                        .joinToString(",")
+                    if (ordered != recent) dataStoreManager.putString(HOME_RECENT_PLAYLISTS, ordered)
+                }
+            }
             val liveStreamJob =
                 launch {
                     // A track is only known to be live once its stream has been resolved, so this

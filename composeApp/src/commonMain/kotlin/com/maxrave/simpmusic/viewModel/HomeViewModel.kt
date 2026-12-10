@@ -3,17 +3,26 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.common.SELECTED_LANGUAGE
 import com.maxrave.common.SUPPORTED_LANGUAGE
+import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.home.HomeDataCombine
 import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.data.model.home.chart.Chart
 import com.maxrave.domain.data.model.mood.Mood
+import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.handler.PlaylistType
+import com.maxrave.domain.mediaservice.handler.QueueData
+import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.HomeRepository
+import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,23 +33,92 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.atTime
+import kotlinx.datetime.minus
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.music_video
 import simpmusic.composeapp.generated.resources.new_release
 import simpmusic.composeapp.generated.resources.song
 import simpmusic.composeapp.generated.resources.view_count
 
+internal const val HOME_RECENT_PLAYLISTS = "home_recent_local_playlists"
+
 class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
+    localPlaylistRepository: LocalPlaylistRepository,
+    private val analyticsRepository: AnalyticsRepository,
+    private val songRepository: SongRepository,
 ) : BaseViewModel() {
     private val _homeItemList: MutableStateFlow<List<HomeItem>> =
         MutableStateFlow(arrayListOf())
     val homeItemList: StateFlow<List<HomeItem>> = _homeItemList
+
+    val localPlaylists =
+        combine(
+            localPlaylistRepository.getAllLocalPlaylists(),
+            dataStoreManager.getString(HOME_RECENT_PLAYLISTS),
+            dataStoreManager.localTrackingEnabled,
+        ) { playlists, recent, tracking ->
+            val rank = recent.orEmpty().split(',').mapNotNull(String::toLongOrNull)
+            if (tracking == TRUE) {
+                val order = rank.withIndex().associate { (index, id) -> id to index }
+                playlists.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+            } else {
+                playlists
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val forgottenFavourites =
+        dataStoreManager.localTrackingEnabled
+            .flatMapLatest { tracking ->
+                if (tracking != TRUE) return@flatMapLatest flowOf(emptyList())
+                val today = now().date
+                val weekAgo = today.minus(7, DateTimeUnit.DAY).atTime(0, 0)
+                val sixMonthsAgo = today.minus(180, DateTimeUnit.DAY).atTime(0, 0)
+                combine(
+                    analyticsRepository.queryTopPlayedSongsInRange(sixMonthsAgo, weekAgo),
+                    analyticsRepository.queryTopPlayedSongsInRange(weekAgo, now()),
+                ) { older, recent ->
+                    val recentlyPlayed = recent.map { it.videoId }.toSet()
+                    older.asSequence()
+                        .filter { it.videoId !in recentlyPlayed }
+                        .map { it.videoId }
+                        .take(20)
+                        .toList()
+                }.distinctUntilChanged().flatMapLatest { ids ->
+                    if (ids.isEmpty()) {
+                        flowOf(emptyList<SongEntity>())
+                    } else {
+                        songRepository.getSongsByListVideoId(ids).map { songs ->
+                            val byId = songs.associateBy { it.videoId }
+                            ids.mapNotNull(byId::get)
+                        }
+                    }
+                }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    internal fun playHomeSong(track: Track) {
+        setQueueData(
+            QueueData.Data(
+                listTracks = listOf(track),
+                firstPlayedTrack = track,
+                playlistId = "RDAMVM${track.videoId}",
+                playlistName = track.title,
+                playlistType = PlaylistType.RADIO,
+            ),
+        )
+        loadMediaItem(track, Config.SONG_CLICK)
+    }
 
     private var _homeListState = MutableStateFlow<ListState>(ListState.IDLE)
     val homeListState: StateFlow<ListState> = _homeListState

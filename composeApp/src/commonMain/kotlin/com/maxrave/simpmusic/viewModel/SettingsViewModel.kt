@@ -1551,6 +1551,7 @@ class SettingsViewModel(
                         } catch (e: Exception) {
                             Logger.e(tag, "library sync: unpair before clearing history failed", e)
                         }
+                        dataStoreManager.putString(HOME_RECENT_PLAYLISTS, "")
                         songRepository.clearHistoryAndOrphanedSongs()
                     }
                 } catch (e: CancellationException) {

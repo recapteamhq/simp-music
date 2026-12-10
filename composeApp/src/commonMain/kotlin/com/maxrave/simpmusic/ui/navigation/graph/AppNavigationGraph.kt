@@ -13,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -25,6 +26,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
+import com.maxrave.simpmusic.ui.navigation.destination.library.OPEN_LOCAL_PLAYLISTS
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
@@ -91,11 +93,14 @@ fun AppNavigationGraph(
                 navController = navController,
             )
         }
-        screen<LibraryDestination> {
+        screen<LibraryDestination> { entry ->
+            val openLocalPlaylists = entry.savedStateHandle.getStateFlow(OPEN_LOCAL_PLAYLISTS, false).collectAsStateWithLifecycle()
             LibraryScreen(
                 innerPadding = innerPadding,
                 navController = navController,
                 onScrolling = onScrolling,
+                openLocalPlaylists = openLocalPlaylists.value,
+                onLocalPlaylistsOpened = { entry.savedStateHandle[OPEN_LOCAL_PLAYLISTS] = false },
             )
         }
         // Only reachable as a tab while signed in to YouTube
