@@ -1,0 +1,53 @@
+name: My Dev Android Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [my-dev]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+          cache: gradle
+
+      - name: Build FOSS release APK
+        run: ./gradlew exportLibraryDefinitions :androidApp:assembleRelease -PisFullBuild=false --stacktrace
+
+      - name: Sign and verify the universal APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unsigned_apk="$(find androidApp/build/outputs/apk/release -maxdepth 1 -name '*universal*unsigned.apk' -print -quit)"
+          test -f "$unsigned_apk"
+          sdk_tools="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          apk_key_dir="$(mktemp -d)"
+          trap 'rm -rf "$apk_key_dir"' EXIT
+          export APK_KEY_PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -keystore "$apk_key_dir/test.p12" -storetype PKCS12 \
+            -storepass:env APK_KEY_PASSWORD -alias my-dev -keyalg RSA -keysize 2048 \
+            -validity 365 -dname 'CN=SimpMusic My Dev Test'
+          "$sdk_tools/zipalign" -P 16 -f 4 "$unsigned_apk" "$apk_key_dir/aligned.apk"
+          mkdir -p release-apk
+          "$sdk_tools/apksigner" sign --ks "$apk_key_dir/test.p12" --ks-key-alias my-dev \
+            --ks-pass env:APK_KEY_PASSWORD --out release-apk/simpmusic-my-dev-release.apk "$apk_key_dir/aligned.apk"
+          "$sdk_tools/apksigner" verify --verbose release-apk/simpmusic-my-dev-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simpmusic-my-dev-release-apk
+          path: release-apk/simpmusic-my-dev-release.apk
+          if-no-files-found: error
