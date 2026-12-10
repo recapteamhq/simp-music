@@ -24,8 +24,11 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Generate library definitions
+        run: ./gradlew exportLibraryDefinitions -PisFullBuild=false --stacktrace
+
       - name: Build FOSS release APK
-        run: ./gradlew exportLibraryDefinitions :androidApp:assembleRelease -PisFullBuild=false --stacktrace
+        run: ./gradlew :androidApp:assembleRelease -PisFullBuild=false --stacktrace
 
       - name: Sign and verify the universal APK
         shell: bash
